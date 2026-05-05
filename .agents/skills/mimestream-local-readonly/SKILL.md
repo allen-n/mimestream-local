@@ -52,6 +52,8 @@ bash scripts/run-python scripts/mimestream_broker_client.py doctor
 3. Query through `scripts/mimestream_broker_client.py`:
 
    ```bash
+   bash scripts/run-python scripts/mimestream_broker_client.py help
+   bash scripts/run-python scripts/mimestream_broker_client.py methods
    bash scripts/run-python scripts/mimestream_broker_client.py version
    bash scripts/run-python scripts/mimestream_broker_client.py accounts
    bash scripts/run-python scripts/mimestream_broker_client.py recent --limit 20
@@ -64,7 +66,7 @@ bash scripts/run-python scripts/mimestream_broker_client.py doctor
    bash scripts/run-python scripts/mimestream_broker_client.py copy-attachment --attachment-pk 123
    ```
 
-4. Direct SQLite scripts require the current process to have filesystem permission to the Mimestream container. Use them only for broker development/debugging, not normal agent access.
+4. Direct SQLite tools live outside this skill at `/Users/allennikka/Developer/mimestream-local/dev-tools/direct-db/`. They require the current process to have filesystem permission to the Mimestream container. Use them only for broker development/debugging, not normal agent access.
 
 5. When changing SQL or investigating breakage, read `references/schema.md`.
 
@@ -72,8 +74,12 @@ bash scripts/run-python scripts/mimestream_broker_client.py doctor
 
 - `scripts/run-python`: deterministic launcher; prefers `uv`, falls back to `python3`.
 - `scripts/mimestream_broker_client.py`: default agent interface; sends JSON requests to the native broker socket.
-- `scripts/mimestream_doctor.py`: direct filesystem fallback; validates paths, read-only SQLite access, required schema, counts, and attachment path contract.
-- `scripts/mimestream_query.py`: direct filesystem fallback; emits JSON for recent messages, searches, individual messages, downloaded attachments, and schema contract.
+
+Developer-only direct database tools are in:
+
+```text
+/Users/allennikka/Developer/mimestream-local/dev-tools/direct-db/
+```
 
 ## Gotchas
 

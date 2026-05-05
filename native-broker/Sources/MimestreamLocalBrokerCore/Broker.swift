@@ -126,6 +126,10 @@ public final class Broker {
 
     public func dispatch(method: String, params: [String: Any]) throws -> Any {
         switch method {
+        case "help":
+            return help()
+        case "methods":
+            return methods()
         case "version":
             return try version()
         case "doctor":
@@ -163,6 +167,89 @@ public final class Broker {
             "protocol_version": 1,
             "app_version": Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "0.1.0",
             "bundle_identifier": Bundle.main.bundleIdentifier ?? "com.allennikka.mimestream-local-broker",
+        ]
+    }
+
+    public func help() -> [String: Any] {
+        [
+            "broker_name": "Mimestream Local Broker",
+            "protocol_version": 1,
+            "description": "Read-only Unix socket API for local Mimestream message metadata, message bodies, and downloaded attachments.",
+            "transport": [
+                "type": "unix_socket",
+                "default_socket": "~/Library/Application Support/mimestream-local/broker.sock",
+                "request": #"{"id":"...","method":"recent","params":{"limit":20}}"#,
+                "success": #"{"id":"...","ok":true,"result":...}"#,
+                "error": #"{"id":"...","ok":false,"error":{"code":"...","message":"..."}}"#,
+            ],
+            "safety": [
+                "SQLite is opened read-only.",
+                "No raw SQL endpoint is exposed.",
+                "No arbitrary filesystem path endpoint is exposed.",
+                "Attachment access is by attachment_pk only.",
+                "List limits default to 20 and are capped at 100.",
+            ],
+            "methods": methods().map { $0["method"] as? String ?? "" },
+        ]
+    }
+
+    public func methods() -> [[String: Any]] {
+        [
+            methodDoc("help", "Describe the broker, transport, safety rules, and available methods."),
+            methodDoc("methods", "Return machine-readable documentation for the broker API."),
+            methodDoc("version", "Return broker app version and protocol version."),
+            methodDoc("doctor", "Validate broker access to Mimestream data, schema, and attachment path contract."),
+            methodDoc("accounts", "List connected Mimestream accounts with primary address, aliases, and message count."),
+            methodDoc(
+                "recent",
+                "List recent messages across all accounts or one resolved account.",
+                params: [
+                    paramDoc("limit", "integer", required: false, description: "Maximum rows to return. Default 20, max 100."),
+                    paramDoc("account_pk", "integer", required: false, description: "Exact ZACCOUNT.Z_PK filter. Takes precedence over name/address filters."),
+                    paramDoc("account", "string", required: false, description: "Case-insensitive exact ZACCOUNT.ZNAME filter."),
+                    paramDoc("address", "string", required: false, description: "Case-insensitive exact ZIDENTITY.ZADDRESS filter."),
+                ]
+            ),
+            methodDoc(
+                "search",
+                "Search cached message subject, snippet, sender, text body, and HTML body.",
+                params: [
+                    paramDoc("q", "string", required: true, description: "Search string."),
+                    paramDoc("limit", "integer", required: false, description: "Maximum rows to return. Default 20, max 100."),
+                    paramDoc("account_pk", "integer", required: false, description: "Exact ZACCOUNT.Z_PK filter. Takes precedence over name/address filters."),
+                    paramDoc("account", "string", required: false, description: "Case-insensitive exact ZACCOUNT.ZNAME filter."),
+                    paramDoc("address", "string", required: false, description: "Case-insensitive exact ZIDENTITY.ZADDRESS filter."),
+                ]
+            ),
+            methodDoc(
+                "message",
+                "Fetch one message by local message primary key.",
+                params: [paramDoc("message_pk", "integer", required: true, description: "ZMESSAGE.Z_PK.")]
+            ),
+            methodDoc(
+                "attachments",
+                "List attachments for one message.",
+                params: [paramDoc("message_pk", "integer", required: true, description: "ZMESSAGE.Z_PK.")]
+            ),
+            methodDoc(
+                "downloaded_attachments",
+                "List downloaded local attachments across all accounts or one resolved account.",
+                params: [
+                    paramDoc("limit", "integer", required: false, description: "Maximum rows to return. Default 20, max 100."),
+                    paramDoc("account_pk", "integer", required: false, description: "Exact ZACCOUNT.Z_PK filter. Takes precedence over name/address filters."),
+                    paramDoc("account", "string", required: false, description: "Case-insensitive exact ZACCOUNT.ZNAME filter."),
+                    paramDoc("address", "string", required: false, description: "Case-insensitive exact ZIDENTITY.ZADDRESS filter."),
+                ]
+            ),
+            methodDoc("schema_contract", "Return schema details and known join/path contracts for debugging Mimestream changes."),
+            methodDoc(
+                "copy_attachment",
+                "Copy one DB-resolved downloaded attachment into broker export storage.",
+                params: [
+                    paramDoc("attachment_pk", "integer", required: true, description: "ZATTACHMENT.Z_PK."),
+                    paramDoc("request_id", "string", required: false, description: "Optional export subdirectory name. Defaults to the request id."),
+                ]
+            ),
         ]
     }
 
@@ -697,6 +784,23 @@ private func sanitizeRequestID(_ value: String?) -> String {
         character.isLetter || character.isNumber || character == "-" || character == "_" ? character : "-"
     }
     return String(allowed).prefix(80).isEmpty ? UUID().uuidString : String(String(allowed).prefix(80))
+}
+
+private func methodDoc(_ method: String, _ description: String, params: [[String: Any]] = []) -> [String: Any] {
+    [
+        "method": method,
+        "description": description,
+        "params": params,
+    ]
+}
+
+private func paramDoc(_ name: String, _ type: String, required: Bool, description: String) -> [String: Any] {
+    [
+        "name": name,
+        "type": type,
+        "required": required,
+        "description": description,
+    ]
 }
 
 private func errorResponse(id: String?, error: BrokerError) -> [String: Any] {

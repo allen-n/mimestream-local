@@ -35,6 +35,8 @@ Agents talk to:
 
 The v1 broker supports:
 
+- `help`: describe the broker transport, safety model, and method list
+- `methods`: return machine-readable API documentation
 - `version`: show broker app and protocol version
 - `doctor`: validate DB access, schema, counts, and attachment cache contract
 - `accounts`: list connected Mimestream accounts
@@ -107,6 +109,8 @@ Use the skill client:
 ```bash
 cd /Users/allennikka/Developer/mimestream-local/.agents/skills/mimestream-local-readonly
 bash scripts/run-python scripts/mimestream_broker_client.py version
+bash scripts/run-python scripts/mimestream_broker_client.py help
+bash scripts/run-python scripts/mimestream_broker_client.py methods
 bash scripts/run-python scripts/mimestream_broker_client.py doctor
 bash scripts/run-python scripts/mimestream_broker_client.py accounts
 bash scripts/run-python scripts/mimestream_broker_client.py recent --limit 20
@@ -155,7 +159,13 @@ The agent skill lives at:
 .agents/skills/mimestream-local-readonly/
 ```
 
-The skill defaults to the broker client. The older direct SQLite scripts remain as development/debug fallbacks, but they require the calling process to have filesystem permission to the Mimestream container.
+The skill defaults to the broker client and should be considered the only normal agent interface. Direct SQLite tools are kept outside the skill tree for broker development/debugging:
+
+```text
+dev-tools/direct-db/
+```
+
+Those direct tools require the calling process to have filesystem permission to the Mimestream container. They are not the default path for agents.
 
 ## Safety Model
 
@@ -173,7 +183,7 @@ The socket is created at mode `0600`.
 
 ## Development
 
-Run Python client/direct-script tests:
+Run Python client and direct-tool tests:
 
 ```bash
 python3 -m unittest tests/test_mimestream_scripts.py

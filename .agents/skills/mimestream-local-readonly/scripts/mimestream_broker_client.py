@@ -54,6 +54,8 @@ def build_parser():
     parser.add_argument("--socket", default=str(DEFAULT_SOCKET), help="Path to broker Unix socket")
     subparsers = parser.add_subparsers(dest="command", required=True)
 
+    subparsers.add_parser("help", help="Show broker transport, safety, and method summary")
+    subparsers.add_parser("methods", help="Show machine-readable broker API documentation")
     subparsers.add_parser("version", help="Show broker app and protocol version")
     subparsers.add_parser("doctor", help="Validate broker access to Mimestream data")
     subparsers.add_parser("accounts", help="List connected Mimestream accounts")
@@ -102,6 +104,10 @@ def account_params(args):
 
 
 def request_for_args(args):
+    if args.command == "help":
+        return "help", {}
+    if args.command == "methods":
+        return "methods", {}
     if args.command == "version":
         return "version", {}
     if args.command == "doctor":

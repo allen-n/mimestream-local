@@ -82,12 +82,22 @@ Agents should use:
 
 ```bash
 cd /Users/allennikka/Developer/mimestream-local/.agents/skills/mimestream-local-readonly
+bash scripts/run-python scripts/mimestream_broker_client.py help
+bash scripts/run-python scripts/mimestream_broker_client.py methods
 bash scripts/run-python scripts/mimestream_broker_client.py doctor
 bash scripts/run-python scripts/mimestream_broker_client.py accounts
 bash scripts/run-python scripts/mimestream_broker_client.py recent --limit 20
 ```
 
 `scripts/run-python` prefers `uv`, falls back to `python3`, and fails if neither is available. Keep core scripts dependency-free so both runners work. If future scripts need third-party packages, use PEP 723 inline script metadata and document whether `uv` is required.
+
+Direct SQLite tools are developer-only and live outside the skill:
+
+```text
+dev-tools/direct-db/
+```
+
+Do not use those tools for normal agent access; they require direct filesystem permission to the Mimestream container.
 
 ## Safety Rules
 

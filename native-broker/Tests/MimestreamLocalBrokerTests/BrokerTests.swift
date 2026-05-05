@@ -101,6 +101,32 @@ struct BrokerTests {
     }
 
     @Test
+    func helpReturnsBrokerDocumentation() throws {
+        let fixture = try Fixture()
+        let broker = Broker(config: fixture.config)
+
+        let help = broker.help()
+
+        #expect(help["protocol_version"] as? Int == 1)
+        let methods = try #require(help["methods"] as? [String])
+        #expect(methods.contains("recent"))
+        #expect(methods.contains("accounts"))
+    }
+
+    @Test
+    func methodsReturnsDocumentedAPISurface() throws {
+        let fixture = try Fixture()
+        let broker = Broker(config: fixture.config)
+
+        let docs = broker.methods()
+        let search = try #require(docs.first { $0["method"] as? String == "search" })
+        let params = try #require(search["params"] as? [[String: Any]])
+
+        #expect(params.contains { $0["name"] as? String == "q" && $0["required"] as? Bool == true })
+        #expect(docs.contains { $0["method"] as? String == "copy_attachment" })
+    }
+
+    @Test
     func messageIncludesBodyAndAttachments() throws {
         let fixture = try Fixture()
         let broker = Broker(config: fixture.config)

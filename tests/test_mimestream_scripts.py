@@ -9,14 +9,23 @@ from pathlib import Path
 
 
 ROOT = Path(__file__).resolve().parents[1]
+SKILL_SCRIPTS = ROOT / ".agents" / "skills" / "mimestream-local-readonly" / "scripts"
+DIRECT_DB_TOOLS = ROOT / "dev-tools" / "direct-db"
 
 
-def load_script(name):
-    path = ROOT / ".agents" / "skills" / "mimestream-local-readonly" / "scripts" / name
-    spec = importlib.util.spec_from_file_location(name.replace(".py", ""), path)
+def load_script(path):
+    spec = importlib.util.spec_from_file_location(path.name.replace(".py", ""), path)
     module = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(module)
     return module
+
+
+def load_skill_script(name):
+    return load_script(SKILL_SCRIPTS / name)
+
+
+def load_direct_db_tool(name):
+    return load_script(DIRECT_DB_TOOLS / name)
 
 
 def build_fixture(root):
@@ -110,7 +119,7 @@ def build_fixture(root):
 
 class MimestreamScriptTests(unittest.TestCase):
     def test_doctor_validates_schema_counts_and_attachment_contract(self):
-        doctor = load_script("mimestream_doctor.py")
+        doctor = load_direct_db_tool("mimestream_doctor.py")
         with tempfile.TemporaryDirectory() as tmp:
             db_path, attachments_dir = build_fixture(Path(tmp))
 
@@ -124,7 +133,7 @@ class MimestreamScriptTests(unittest.TestCase):
         self.assertTrue(result["attachment_contract"]["sample_path_exists"])
 
     def test_query_recent_returns_json_ready_message_metadata(self):
-        query = load_script("mimestream_query.py")
+        query = load_direct_db_tool("mimestream_query.py")
         with tempfile.TemporaryDirectory() as tmp:
             db_path, attachments_dir = build_fixture(Path(tmp))
 
@@ -137,7 +146,7 @@ class MimestreamScriptTests(unittest.TestCase):
         self.assertEqual(rows[0]["attachment_count"], 1)
 
     def test_query_message_includes_body_and_verified_attachment_path(self):
-        query = load_script("mimestream_query.py")
+        query = load_direct_db_tool("mimestream_query.py")
         with tempfile.TemporaryDirectory() as tmp:
             db_path, attachments_dir = build_fixture(Path(tmp))
 
@@ -149,7 +158,7 @@ class MimestreamScriptTests(unittest.TestCase):
         self.assertTrue(message["attachments"][0]["local_path_exists"])
 
     def test_cli_outputs_json(self):
-        query = load_script("mimestream_query.py")
+        query = load_direct_db_tool("mimestream_query.py")
         with tempfile.TemporaryDirectory() as tmp:
             db_path, attachments_dir = build_fixture(Path(tmp))
 
@@ -169,7 +178,7 @@ class MimestreamScriptTests(unittest.TestCase):
         self.assertEqual(parsed["message_pk"], 10)
 
     def test_broker_client_sends_socket_request_and_returns_result(self):
-        client_script = load_script("mimestream_broker_client.py")
+        client_script = load_skill_script("mimestream_broker_client.py")
         with tempfile.TemporaryDirectory() as tmp:
             socket_path = Path(tmp) / "broker.sock"
             ready = threading.Event()
@@ -202,12 +211,12 @@ class MimestreamScriptTests(unittest.TestCase):
         self.assertEqual(parsed[0]["message_pk"], 10)
 
     def test_broker_client_sends_accounts_method(self):
-        client_script = load_script("mimestream_broker_client.py")
+        client_script = load_skill_script("mimestream_broker_client.py")
         request = client_script.request_for_args(client_script.build_parser().parse_args(["accounts"]))
         self.assertEqual(request, ("accounts", {}))
 
     def test_broker_client_sends_account_filters(self):
-        client_script = load_script("mimestream_broker_client.py")
+        client_script = load_skill_script("mimestream_broker_client.py")
 
         recent = client_script.request_for_args(
             client_script.build_parser().parse_args(["recent", "--account", "Bluestone", "--account-pk", "8", "--limit", "2"])
@@ -220,9 +229,18 @@ class MimestreamScriptTests(unittest.TestCase):
         self.assertEqual(search, ("search", {"q": "invoice", "limit": 20, "address": "allen@example.com"}))
 
     def test_broker_client_sends_version_method(self):
-        client_script = load_script("mimestream_broker_client.py")
+        client_script = load_skill_script("mimestream_broker_client.py")
         request = client_script.request_for_args(client_script.build_parser().parse_args(["version"]))
         self.assertEqual(request, ("version", {}))
+
+    def test_broker_client_sends_documentation_methods(self):
+        client_script = load_skill_script("mimestream_broker_client.py")
+
+        help_request = client_script.request_for_args(client_script.build_parser().parse_args(["help"]))
+        methods_request = client_script.request_for_args(client_script.build_parser().parse_args(["methods"]))
+
+        self.assertEqual(help_request, ("help", {}))
+        self.assertEqual(methods_request, ("methods", {}))
 
 
 if __name__ == "__main__":

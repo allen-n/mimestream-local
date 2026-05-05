@@ -44,5 +44,10 @@ Minimum required script contract:
 }
 ```
 
-Use `scripts/mimestream_query.py schema-contract` to dump the current live schema.
+Use the broker client to dump the current live schema:
 
+```bash
+bash scripts/run-python scripts/mimestream_broker_client.py schema-contract
+```
+
+The developer-only direct SQLite equivalent lives in `/Users/allennikka/Developer/mimestream-local/dev-tools/direct-db/`.
