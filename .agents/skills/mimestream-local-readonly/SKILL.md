@@ -1,12 +1,12 @@
 ---
 name: mimestream-local-readonly
 description: Use this skill when the user wants to search, read, summarize, inspect, export, debug, or list attachments from local Mimestream email data on macOS. Use it even if the user only says "my email", "Mimestream", "local mail database", or "email attachments". This skill is read-only and must never modify Mimestream's SQLite database, WAL files, cache directories, or attachments.
-compatibility: macOS with local Mimestream data. Scripts prefer uv and fall back to python3 for dependency-free commands.
+compatibility: macOS with local Mimestream data. Broker client scripts prefer uv and fall back to python3.
 ---
 
 # Mimestream Local Read-Only
 
-Use the bundled scripts for all local Mimestream database access. Do not hand-write SQLite commands unless you are debugging the scripts or schema drift.
+Use the native Mimestream Local Broker for normal access. Codex/agents should talk to the broker over its Unix socket and should not read the Mimestream database directly.
 
 ## Safety Rules
 
@@ -33,10 +33,10 @@ Default attachment cache:
 
 ## Runner
 
-Run Python scripts through the bundled runner. It uses `uv` if installed, otherwise `python3`, otherwise fails clearly.
+Run Python client scripts through the bundled runner. It uses `uv` if installed, otherwise `python3`, otherwise fails clearly.
 
 ```bash
-bash scripts/run-python scripts/mimestream_doctor.py --json
+bash scripts/run-python scripts/mimestream_broker_client.py doctor
 ```
 
 ## Workflow
@@ -44,28 +44,32 @@ bash scripts/run-python scripts/mimestream_doctor.py --json
 1. First run in a session:
 
    ```bash
-   bash scripts/run-python scripts/mimestream_doctor.py --json
+   bash scripts/run-python scripts/mimestream_broker_client.py doctor
    ```
 
-2. If doctor fails, read `references/debugging.md`.
+2. If the broker socket is unavailable, ask the user to install/start the native broker from `/Users/allennikka/Developer/mimestream-local/native-broker`.
 
-3. Query through `scripts/mimestream_query.py`:
+3. Query through `scripts/mimestream_broker_client.py`:
 
    ```bash
-   bash scripts/run-python scripts/mimestream_query.py recent --limit 20
-   bash scripts/run-python scripts/mimestream_query.py search --q "invoice" --limit 20
-   bash scripts/run-python scripts/mimestream_query.py message --message-pk 123
-   bash scripts/run-python scripts/mimestream_query.py attachments --message-pk 123
-   bash scripts/run-python scripts/mimestream_query.py downloaded-attachments --limit 100
+   bash scripts/run-python scripts/mimestream_broker_client.py recent --limit 20
+   bash scripts/run-python scripts/mimestream_broker_client.py search --q "invoice" --limit 20
+   bash scripts/run-python scripts/mimestream_broker_client.py message --message-pk 123
+   bash scripts/run-python scripts/mimestream_broker_client.py attachments --message-pk 123
+   bash scripts/run-python scripts/mimestream_broker_client.py downloaded-attachments --limit 100
+   bash scripts/run-python scripts/mimestream_broker_client.py copy-attachment --attachment-pk 123
    ```
 
-4. When changing SQL or investigating breakage, read `references/schema.md`.
+4. Direct SQLite scripts require the current process to have filesystem permission to the Mimestream container. Use them only for broker development/debugging, not normal agent access.
+
+5. When changing SQL or investigating breakage, read `references/schema.md`.
 
 ## Available Scripts
 
 - `scripts/run-python`: deterministic launcher; prefers `uv`, falls back to `python3`.
-- `scripts/mimestream_doctor.py`: validates paths, read-only SQLite access, required schema, counts, and attachment path contract.
-- `scripts/mimestream_query.py`: emits JSON for recent messages, searches, individual messages, downloaded attachments, and schema contract.
+- `scripts/mimestream_broker_client.py`: default agent interface; sends JSON requests to the native broker socket.
+- `scripts/mimestream_doctor.py`: direct filesystem fallback; validates paths, read-only SQLite access, required schema, counts, and attachment path contract.
+- `scripts/mimestream_query.py`: direct filesystem fallback; emits JSON for recent messages, searches, individual messages, downloaded attachments, and schema contract.
 
 ## Gotchas
 
@@ -75,4 +79,3 @@ bash scripts/run-python scripts/mimestream_doctor.py --json
 - HTML bodies are much more complete than plain-text bodies.
 - Missing access from app-launched agents is often macOS Full Disk Access/TCC, not a database problem.
 - Counts can change while Mimestream is running.
-

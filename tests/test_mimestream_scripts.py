@@ -1,7 +1,9 @@
 import importlib.util
 import json
+import socket
 import sqlite3
 import tempfile
+import threading
 import unittest
 from pathlib import Path
 
@@ -165,6 +167,39 @@ class MimestreamScriptTests(unittest.TestCase):
 
         parsed = json.loads(output)
         self.assertEqual(parsed["message_pk"], 10)
+
+    def test_broker_client_sends_socket_request_and_returns_result(self):
+        client_script = load_script("mimestream_broker_client.py")
+        with tempfile.TemporaryDirectory() as tmp:
+            socket_path = Path(tmp) / "broker.sock"
+            ready = threading.Event()
+
+            def serve_once():
+                with socket.socket(socket.AF_UNIX, socket.SOCK_STREAM) as server:
+                    server.bind(str(socket_path))
+                    server.listen(1)
+                    ready.set()
+                    conn, _ = server.accept()
+                    with conn:
+                        request = json.loads(conn.recv(65536).decode("utf-8"))
+                        self.assertEqual(request["method"], "recent")
+                        self.assertEqual(request["params"]["limit"], 2)
+                        response = {
+                            "id": request["id"],
+                            "ok": True,
+                            "result": [{"message_pk": 10}],
+                        }
+                        conn.sendall(json.dumps(response).encode("utf-8") + b"\n")
+
+            thread = threading.Thread(target=serve_once)
+            thread.start()
+            self.assertTrue(ready.wait(timeout=2))
+
+            output = client_script.main(["--socket", str(socket_path), "recent", "--limit", "2"])
+            thread.join(timeout=2)
+
+        parsed = json.loads(output)
+        self.assertEqual(parsed[0]["message_pk"], 10)
 
 
 if __name__ == "__main__":
