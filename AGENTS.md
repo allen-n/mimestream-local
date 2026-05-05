@@ -41,6 +41,13 @@ cd /Users/allennikka/Developer/mimestream-local/native-broker
 bash scripts/install-launch-agent.sh
 ```
 
+Update after broker code changes:
+
+```bash
+cd /Users/allennikka/Developer/mimestream-local/native-broker
+bash scripts/update-app.sh
+```
+
 Check status:
 
 ```bash
@@ -76,6 +83,7 @@ Agents should use:
 ```bash
 cd /Users/allennikka/Developer/mimestream-local/.agents/skills/mimestream-local-readonly
 bash scripts/run-python scripts/mimestream_broker_client.py doctor
+bash scripts/run-python scripts/mimestream_broker_client.py accounts
 bash scripts/run-python scripts/mimestream_broker_client.py recent --limit 20
 ```
 

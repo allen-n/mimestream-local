@@ -32,6 +32,22 @@ public enum BrokerError: Error {
     case fileSystem(String)
 }
 
+public struct AccountFilter: Sendable {
+    public let accountPK: Int?
+    public let account: String?
+    public let address: String?
+
+    public init(accountPK: Int? = nil, account: String? = nil, address: String? = nil) {
+        self.accountPK = accountPK
+        self.account = account
+        self.address = address
+    }
+
+    var isEmpty: Bool {
+        accountPK == nil && account == nil && address == nil
+    }
+}
+
 extension BrokerError {
     var code: String {
         switch self {
@@ -110,21 +126,25 @@ public final class Broker {
 
     public func dispatch(method: String, params: [String: Any]) throws -> Any {
         switch method {
+        case "version":
+            return try version()
         case "doctor":
             return try doctor()
+        case "accounts":
+            return try accounts()
         case "recent":
-            return try recent(limit: boundedLimit(params["limit"]))
+            return try recent(limit: boundedLimit(params["limit"]), accountFilter: accountFilter(from: params))
         case "search":
             guard let query = params["q"] as? String, !query.isEmpty else {
                 throw BrokerError.invalidParams("search requires params.q.")
             }
-            return try search(query: query, limit: boundedLimit(params["limit"]))
+            return try search(query: query, limit: boundedLimit(params["limit"]), accountFilter: accountFilter(from: params))
         case "message":
             return try message(messagePK: requiredInt(params["message_pk"], name: "message_pk"))
         case "attachments":
             return try attachments(messagePK: requiredInt(params["message_pk"], name: "message_pk"))
         case "downloaded_attachments":
-            return try downloadedAttachments(limit: boundedLimit(params["limit"]))
+            return try downloadedAttachments(limit: boundedLimit(params["limit"]), accountFilter: accountFilter(from: params))
         case "schema_contract":
             return try schemaContract()
         case "copy_attachment":
@@ -135,6 +155,15 @@ public final class Broker {
         default:
             throw BrokerError.methodNotFound(method)
         }
+    }
+
+    public func version() throws -> [String: Any] {
+        [
+            "broker_name": "Mimestream Local Broker",
+            "protocol_version": 1,
+            "app_version": Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "0.1.0",
+            "bundle_identifier": Bundle.main.bundleIdentifier ?? "com.allennikka.mimestream-local-broker",
+        ]
     }
 
     public func doctor() throws -> [String: Any] {
@@ -203,11 +232,62 @@ public final class Broker {
         ]
     }
 
-    public func recent(limit: Int) throws -> [[String: Any]] {
+    public func accounts() throws -> [[String: Any]] {
+        let sql = """
+            select
+              a.Z_PK as account_pk,
+              a.ZNAME as account_name,
+              p.ZNAME as profile_name,
+              (
+                select i2.ZADDRESS
+                from ZIDENTITY i2
+                where i2.ZACCOUNT = a.Z_PK
+                order by i2.ZPRIMARY desc, i2.Z_PK
+                limit 1
+              ) as primary_address,
+              (
+                select group_concat(i3.ZADDRESS)
+                from ZIDENTITY i3
+                where i3.ZACCOUNT = a.Z_PK
+              ) as addresses,
+              a.ZISDISABLED as disabled,
+              count(distinct m.Z_PK) as message_count
+            from ZACCOUNT a
+            left join ZPROFILE p on p.Z_PK = a.ZPROFILE
+            left join ZMESSAGE m on m.ZACCOUNT = a.Z_PK
+            group by a.Z_PK
+            order by a.ZDISPLAYORDER, a.Z_PK
+            """
+        let db = try SQLiteDatabase(path: config.dbPath)
+        defer { db.close() }
+        return try db.query(sql).map { row in
+            var result = row
+            let addresses = (row["addresses"] as? String)?
+                .split(separator: ",")
+                .map(String.init) ?? []
+            result["addresses"] = addresses
+            return result
+        }
+    }
+
+    public func recent(limit: Int, accountFilter: AccountFilter = AccountFilter()) throws -> [[String: Any]] {
+        let db = try SQLiteDatabase(path: config.dbPath)
+        defer { db.close() }
+        let resolvedAccount = try resolveAccountPK(db: db, filter: accountFilter)
+        let accountClause = resolvedAccount == nil ? "" : "where m.ZACCOUNT = ?"
         let sql = """
             select
               m.Z_PK as message_pk,
               datetime(m.ZDATERECEIVED + 978307200, 'unixepoch') as received_at,
+              m.ZACCOUNT as account_pk,
+              acc.ZNAME as account_name,
+              (
+                select i2.ZADDRESS
+                from ZIDENTITY i2
+                where i2.ZACCOUNT = m.ZACCOUNT
+                order by i2.ZPRIMARY desc, i2.Z_PK
+                limit 1
+              ) as account_primary_address,
               m.ZFROMHEADER as from_header,
               c.ZTO as to_header,
               m.ZSUBJECT as subject,
@@ -218,21 +298,39 @@ public final class Broker {
             from ZMESSAGE m
             join ZMESSAGECONTENT c on c.Z_PK = m.ZCONTENT
             left join ZATTACHMENT a on a.ZCONTENT = c.Z_PK
+            left join ZACCOUNT acc on acc.Z_PK = m.ZACCOUNT
+            \(accountClause)
             group by m.Z_PK
             order by m.ZDATERECEIVED desc
             limit ?
             """
-        let db = try SQLiteDatabase(path: config.dbPath)
-        defer { db.close() }
-        return try db.query(sql, [.int(limit)])
+        var values: [SQLiteValue] = []
+        if let resolvedAccount {
+            values.append(.int(resolvedAccount))
+        }
+        values.append(.int(limit))
+        return try db.query(sql, values)
     }
 
-    public func search(query: String, limit: Int) throws -> [[String: Any]] {
+    public func search(query: String, limit: Int, accountFilter: AccountFilter = AccountFilter()) throws -> [[String: Any]] {
+        let db = try SQLiteDatabase(path: config.dbPath)
+        defer { db.close() }
+        let resolvedAccount = try resolveAccountPK(db: db, filter: accountFilter)
         let pattern = "%\(query)%"
+        let accountClause = resolvedAccount == nil ? "" : "and m.ZACCOUNT = ?"
         let sql = """
             select
               m.Z_PK as message_pk,
               datetime(m.ZDATERECEIVED + 978307200, 'unixepoch') as received_at,
+              m.ZACCOUNT as account_pk,
+              acc.ZNAME as account_name,
+              (
+                select i2.ZADDRESS
+                from ZIDENTITY i2
+                where i2.ZACCOUNT = m.ZACCOUNT
+                order by i2.ZPRIMARY desc, i2.Z_PK
+                limit 1
+              ) as account_primary_address,
               m.ZFROMHEADER as from_header,
               c.ZTO as to_header,
               m.ZSUBJECT as subject,
@@ -240,17 +338,24 @@ public final class Broker {
               m.ZHASATTACHMENT as has_attachment
             from ZMESSAGE m
             join ZMESSAGECONTENT c on c.Z_PK = m.ZCONTENT
-            where m.ZSUBJECT like ?
-               or m.ZSNIPPET like ?
-               or c.ZBODYTEXT like ?
-               or c.ZBODYHTML like ?
-               or m.ZFROMHEADER like ?
+            left join ZACCOUNT acc on acc.Z_PK = m.ZACCOUNT
+            where (
+                m.ZSUBJECT like ?
+                or m.ZSNIPPET like ?
+                or c.ZBODYTEXT like ?
+                or c.ZBODYHTML like ?
+                or m.ZFROMHEADER like ?
+            )
+            \(accountClause)
             order by m.ZDATERECEIVED desc
             limit ?
             """
-        let db = try SQLiteDatabase(path: config.dbPath)
-        defer { db.close() }
-        return try db.query(sql, [.text(pattern), .text(pattern), .text(pattern), .text(pattern), .text(pattern), .int(limit)])
+        var values: [SQLiteValue] = [.text(pattern), .text(pattern), .text(pattern), .text(pattern), .text(pattern)]
+        if let resolvedAccount {
+            values.append(.int(resolvedAccount))
+        }
+        values.append(.int(limit))
+        return try db.query(sql, values)
     }
 
     public func message(messagePK: Int) throws -> [String: Any] {
@@ -259,6 +364,15 @@ public final class Broker {
               m.Z_PK as message_pk,
               datetime(m.ZDATERECEIVED + 978307200, 'unixepoch') as received_at,
               datetime(m.ZDATESENT + 978307200, 'unixepoch') as sent_at,
+              m.ZACCOUNT as account_pk,
+              acc.ZNAME as account_name,
+              (
+                select i2.ZADDRESS
+                from ZIDENTITY i2
+                where i2.ZACCOUNT = m.ZACCOUNT
+                order by i2.ZPRIMARY desc, i2.Z_PK
+                limit 1
+              ) as account_primary_address,
               m.ZFROMHEADER as from_header,
               c.ZSENDER as sender,
               c.ZTO as to_header,
@@ -274,6 +388,7 @@ public final class Broker {
               m.ZSERVERID as server_id
             from ZMESSAGE m
             join ZMESSAGECONTENT c on c.Z_PK = m.ZCONTENT
+            left join ZACCOUNT acc on acc.Z_PK = m.ZACCOUNT
             where m.Z_PK = ?
             """
         let db = try SQLiteDatabase(path: config.dbPath)
@@ -307,7 +422,11 @@ public final class Broker {
         return try db.query(sql, [.int(messagePK)]).map(addAttachmentPathFields)
     }
 
-    public func downloadedAttachments(limit: Int) throws -> [[String: Any]] {
+    public func downloadedAttachments(limit: Int, accountFilter: AccountFilter = AccountFilter()) throws -> [[String: Any]] {
+        let db = try SQLiteDatabase(path: config.dbPath)
+        defer { db.close() }
+        let resolvedAccount = try resolveAccountPK(db: db, filter: accountFilter)
+        let accountClause = resolvedAccount == nil ? "" : "and m.ZACCOUNT = ?"
         let sql = """
             select
               a.Z_PK as attachment_pk,
@@ -317,16 +436,32 @@ public final class Broker {
               a.ZSIZE as size_bytes,
               a.ZINLINE as inline_flag,
               a.ZDOWNLOADED as downloaded,
-              a.ZSERVERID as server_id
+              a.ZSERVERID as server_id,
+              m.ZACCOUNT as account_pk,
+              acc.ZNAME as account_name,
+              (
+                select i2.ZADDRESS
+                from ZIDENTITY i2
+                where i2.ZACCOUNT = m.ZACCOUNT
+                order by i2.ZPRIMARY desc, i2.Z_PK
+                limit 1
+              ) as account_primary_address
             from ZATTACHMENT a
+            join ZMESSAGECONTENT c on c.Z_PK = a.ZCONTENT
+            join ZMESSAGE m on m.ZCONTENT = c.Z_PK
+            left join ZACCOUNT acc on acc.Z_PK = m.ZACCOUNT
             where a.ZDOWNLOADED = 1
               and a.ZFILENAME is not null
+              \(accountClause)
             order by a.Z_PK desc
             limit ?
             """
-        let db = try SQLiteDatabase(path: config.dbPath)
-        defer { db.close() }
-        return try db.query(sql, [.int(limit)]).map(addAttachmentPathFields)
+        var values: [SQLiteValue] = []
+        if let resolvedAccount {
+            values.append(.int(resolvedAccount))
+        }
+        values.append(.int(limit))
+        return try db.query(sql, values).map(addAttachmentPathFields)
     }
 
     public func schemaContract() throws -> [String: Any] {
@@ -450,6 +585,33 @@ public final class Broker {
         ]
     }
 
+    private func resolveAccountPK(db: SQLiteDatabase, filter: AccountFilter) throws -> Int? {
+        if let accountPK = filter.accountPK {
+            let rows = try db.query("select Z_PK from ZACCOUNT where Z_PK = ?", [.int(accountPK)])
+            guard rows.count == 1 else {
+                throw BrokerError.invalidParams("No account found for account_pk=\(accountPK).")
+            }
+            return accountPK
+        }
+        if let account = filter.account, !account.isEmpty {
+            let rows = try db.query("select Z_PK from ZACCOUNT where lower(ZNAME) = lower(?)", [.text(account)])
+            return try exactlyOneAccount(rows, description: "account=\(account)")
+        }
+        if let address = filter.address, !address.isEmpty {
+            let rows = try db.query(
+                """
+                select distinct a.Z_PK
+                from ZACCOUNT a
+                join ZIDENTITY i on i.ZACCOUNT = a.Z_PK
+                where lower(i.ZADDRESS) = lower(?)
+                """,
+                [.text(address)]
+            )
+            return try exactlyOneAccount(rows, description: "address=\(address)")
+        }
+        return nil
+    }
+
     private func addAttachmentPathFields(_ row: [String: Any]) -> [String: Any] {
         var result = row
         let attachmentPK = Int(row["attachment_pk"] as? Int64 ?? 0)
@@ -495,6 +657,40 @@ private func requiredInt(_ value: Any?, name: String) throws -> Int {
     throw BrokerError.invalidParams("\(name) must be an integer.")
 }
 
+private func accountFilter(from params: [String: Any]) throws -> AccountFilter {
+    try AccountFilter(
+        accountPK: optionalInt(params["account_pk"], name: "account_pk"),
+        account: params["account"] as? String,
+        address: params["address"] as? String
+    )
+}
+
+private func optionalInt(_ value: Any?, name: String) throws -> Int? {
+    if value == nil || value is NSNull {
+        return nil
+    }
+    if let int = value as? Int {
+        return int
+    }
+    if let int64 = value as? Int64 {
+        return Int(int64)
+    }
+    throw BrokerError.invalidParams("\(name) must be an integer.")
+}
+
+private func exactlyOneAccount(_ rows: [[String: Any]], description: String) throws -> Int {
+    if rows.isEmpty {
+        throw BrokerError.invalidParams("No account found for \(description).")
+    }
+    if rows.count > 1 {
+        throw BrokerError.invalidParams("Account filter was ambiguous for \(description).")
+    }
+    guard let accountPK = rows[0]["Z_PK"] as? Int64 else {
+        throw BrokerError.invalidParams("Could not resolve account for \(description).")
+    }
+    return Int(accountPK)
+}
+
 private func sanitizeRequestID(_ value: String?) -> String {
     let raw = value?.isEmpty == false ? value! : UUID().uuidString
     let allowed = raw.map { character in
@@ -524,6 +720,8 @@ private let requiredColumns: [String: [String]] = [
     "ZMESSAGECONTENT": ["Z_PK", "ZMESSAGE", "ZBODYHTML", "ZBODYTEXT", "ZTO", "ZCC", "ZBCC", "ZSENDER", "ZMESSAGEID", "ZINREPLYTO", "ZREFERENCES"],
     "ZATTACHMENT": ["Z_PK", "ZCONTENT", "ZDOWNLOADED", "ZINLINE", "ZSIZE", "ZFILENAME", "ZMIMETYPE", "ZSERVERID"],
     "ZACCOUNT": ["Z_PK", "ZPROFILE", "ZNAME", "ZUSERID"],
+    "ZIDENTITY": ["Z_PK", "ZACCOUNT", "ZADDRESS", "ZPRIMARY"],
+    "ZPROFILE": ["Z_PK", "ZNAME"],
     "ZMAILBOX": ["Z_PK", "ZACCOUNT", "ZROLE", "ZSERVERID", "ZNAME"],
 ]
 

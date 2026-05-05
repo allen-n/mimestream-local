@@ -201,6 +201,29 @@ class MimestreamScriptTests(unittest.TestCase):
         parsed = json.loads(output)
         self.assertEqual(parsed[0]["message_pk"], 10)
 
+    def test_broker_client_sends_accounts_method(self):
+        client_script = load_script("mimestream_broker_client.py")
+        request = client_script.request_for_args(client_script.build_parser().parse_args(["accounts"]))
+        self.assertEqual(request, ("accounts", {}))
+
+    def test_broker_client_sends_account_filters(self):
+        client_script = load_script("mimestream_broker_client.py")
+
+        recent = client_script.request_for_args(
+            client_script.build_parser().parse_args(["recent", "--account", "Bluestone", "--account-pk", "8", "--limit", "2"])
+        )
+        search = client_script.request_for_args(
+            client_script.build_parser().parse_args(["search", "--q", "invoice", "--address", "allen@example.com"])
+        )
+
+        self.assertEqual(recent, ("recent", {"limit": 2, "account": "Bluestone", "account_pk": 8}))
+        self.assertEqual(search, ("search", {"q": "invoice", "limit": 20, "address": "allen@example.com"}))
+
+    def test_broker_client_sends_version_method(self):
+        client_script = load_script("mimestream_broker_client.py")
+        request = client_script.request_for_args(client_script.build_parser().parse_args(["version"]))
+        self.assertEqual(request, ("version", {}))
+
 
 if __name__ == "__main__":
     unittest.main()

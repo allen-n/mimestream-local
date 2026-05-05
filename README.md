@@ -35,7 +35,9 @@ Agents talk to:
 
 The v1 broker supports:
 
+- `version`: show broker app and protocol version
 - `doctor`: validate DB access, schema, counts, and attachment cache contract
+- `accounts`: list connected Mimestream accounts
 - `recent`: list recent messages
 - `search`: search cached message subject, snippet, sender, and bodies
 - `message`: fetch one message by local `message_pk`
@@ -46,7 +48,9 @@ The v1 broker supports:
 
 It does not expose raw SQL, arbitrary file reads, or write access to Mimestream data.
 
-## Install
+`recent`, `search`, and `downloaded_attachments` can be filtered by account using `--account-pk`, `--account`, or `--address`.
+
+## First Install
 
 Build and install the native broker app plus per-user LaunchAgent:
 
@@ -70,15 +74,45 @@ Then grant Full Disk Access to:
 
 Do not grant Codex Full Disk Access for normal use.
 
+## Updating After Code Changes
+
+After changing broker code, rebuild, reinstall, restart, and verify with:
+
+```bash
+cd /Users/allennikka/Developer/mimestream-local/native-broker
+bash scripts/update-app.sh
+```
+
+The update script stops the existing LaunchAgent, rebuilds and ad-hoc signs the app bundle, reinstalls the LaunchAgent, waits for the socket, and runs broker `doctor`.
+
+If the update fails, inspect:
+
+```bash
+cd /Users/allennikka/Developer/mimestream-local/native-broker
+bash scripts/status-launch-agent.sh
+ls -lah ~/Library/Logs/mimestream-local/
+```
+
+To roll back, check out the desired git commit and rerun:
+
+```bash
+cd /Users/allennikka/Developer/mimestream-local/native-broker
+bash scripts/update-app.sh
+```
+
 ## Usage
 
 Use the skill client:
 
 ```bash
 cd /Users/allennikka/Developer/mimestream-local/.agents/skills/mimestream-local-readonly
+bash scripts/run-python scripts/mimestream_broker_client.py version
 bash scripts/run-python scripts/mimestream_broker_client.py doctor
+bash scripts/run-python scripts/mimestream_broker_client.py accounts
 bash scripts/run-python scripts/mimestream_broker_client.py recent --limit 20
+bash scripts/run-python scripts/mimestream_broker_client.py recent --account Bluestone --limit 20
 bash scripts/run-python scripts/mimestream_broker_client.py search --q invoice --limit 20
+bash scripts/run-python scripts/mimestream_broker_client.py search --account "Cenva Labs" --q invoice --limit 20
 bash scripts/run-python scripts/mimestream_broker_client.py message --message-pk 123
 bash scripts/run-python scripts/mimestream_broker_client.py attachments --message-pk 123
 bash scripts/run-python scripts/mimestream_broker_client.py downloaded-attachments --limit 100

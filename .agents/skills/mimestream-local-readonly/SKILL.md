@@ -52,8 +52,12 @@ bash scripts/run-python scripts/mimestream_broker_client.py doctor
 3. Query through `scripts/mimestream_broker_client.py`:
 
    ```bash
+   bash scripts/run-python scripts/mimestream_broker_client.py version
+   bash scripts/run-python scripts/mimestream_broker_client.py accounts
    bash scripts/run-python scripts/mimestream_broker_client.py recent --limit 20
+   bash scripts/run-python scripts/mimestream_broker_client.py recent --account Bluestone --limit 20
    bash scripts/run-python scripts/mimestream_broker_client.py search --q "invoice" --limit 20
+   bash scripts/run-python scripts/mimestream_broker_client.py search --account "Cenva Labs" --q "invoice" --limit 20
    bash scripts/run-python scripts/mimestream_broker_client.py message --message-pk 123
    bash scripts/run-python scripts/mimestream_broker_client.py attachments --message-pk 123
    bash scripts/run-python scripts/mimestream_broker_client.py downloaded-attachments --limit 100
